@@ -5,7 +5,7 @@ inventing experience. It extracts what a JD actually requires, scores your resum
 and generates a keyword-optimized version (plus a cover letter, interview prep, LinkedIn
 summary, and more) grounded only in what you actually provide.
 
-**Live demo:** _add your deployed Vercel URL here_
+**Live demo:** https://resumetemplatefromjd.vercel.app/
 
 ![ATS Resume Tailor screenshot](docs/screenshot.png)
 
