@@ -4,7 +4,7 @@ import {
   MessageCircle, Mail, Linkedin, Gauge, Copy, ChevronDown,
   ChevronRight, Sparkles, Loader2, Check, Terminal, BarChart3,
   Wand2, GitBranch, X, RefreshCw, FileDown, Code2,
-  Sliders, ListChecks, Info, History, Key, ExternalLink,
+  Sliders, ListChecks, Info, History, Key, ExternalLink, Upload,
 } from "lucide-react";
 
 /* ============================================================================
@@ -28,10 +28,14 @@ const THEMES = {
     danger: "#F87171", dangerSoft: "#301419",
   },
   light: {
-    bg: "#F3F4F7", surface: "#FFFFFF", surface2: "#F5F6F9", surface3: "#EBEDF2",
-    border: "#DEE1E8", borderLight: "#CBD0DA",
-    text: "#161A22", textDim: "#57606F", textFaint: "#8B93A3",
-    accent: "#3958D9", accentSoft: "#E6EAFC", accentText: "#2A45B8",
+    // Black/white/paper palette: grained paper-toned background, black text/accent, neutral
+    // greys - no blue tint. success/warn/danger stay in color deliberately (not desaturated) -
+    // they carry real functional meaning (ATS score quality, error/success state) and
+    // stripping them to grey would hurt at-a-glance readability of the score rings/toasts.
+    bg: "#EAEAE5", surface: "#F5F5F1", surface2: "#EFEFEA", surface3: "#E3E3DD",
+    border: "#D4D4CD", borderLight: "#C0C0B7",
+    text: "#111111", textDim: "#5C5C55", textFaint: "#8A8A81",
+    accent: "#111111", accentSoft: "#E3E3DD", accentText: "#111111",
     success: "#0F9D67", successSoft: "#E4F7EE", warn: "#B45309", warnSoft: "#FCF0DC",
     danger: "#DC2626", dangerSoft: "#FBE7E7",
   },
@@ -96,12 +100,24 @@ function useIsMobile(breakpoint = 880) {
 // exercised against a real key - if one misbehaves, check request/response shape
 // against current docs before assuming the fallback logic itself is broken.
 
+// The import.meta.env.DEV ternaries below are load-bearing, not decorative: Vite
+// replaces import.meta.env.X with a literal string at build time regardless of
+// whether the branch is reachable, so an ungated `import.meta.env.VITE_KIMI_API_KEY`
+// reference would embed the real key text into the source the minifier sees even
+// in a production build. Gating each behind `import.meta.env.DEV ? ... : undefined`
+// means the DEV check itself gets replaced with the literal `false` for a `vite
+// build`, letting the minifier's dead-code elimination drop the whole branch -
+// so the key text never survives into dist/ even if .env.local is sitting right
+// next to the project when someone runs `npm run build` locally. Confirmed by
+// actually building with .env.local present and grepping dist/ for the real key
+// strings (found them before this fix, confirmed gone after) - don't "simplify"
+// this back to a plain `||` fallback without re-verifying the same way.
 function resolveApiKeys(userKeys) {
   return {
-    kimi: userKeys?.kimi || import.meta.env?.VITE_KIMI_API_KEY || "",
-    gemini: userKeys?.gemini || import.meta.env?.VITE_GEMINI_API_KEY || "",
-    groq: userKeys?.groq || import.meta.env?.VITE_GROQ_API_KEY || "",
-    nvidia: userKeys?.nvidia || import.meta.env?.VITE_NVIDIA_API_KEY || "",
+    kimi: userKeys?.kimi || (import.meta.env.DEV ? import.meta.env.VITE_KIMI_API_KEY : undefined) || "",
+    gemini: userKeys?.gemini || (import.meta.env.DEV ? import.meta.env.VITE_GEMINI_API_KEY : undefined) || "",
+    groq: userKeys?.groq || (import.meta.env.DEV ? import.meta.env.VITE_GROQ_API_KEY : undefined) || "",
+    nvidia: userKeys?.nvidia || (import.meta.env.DEV ? import.meta.env.VITE_NVIDIA_API_KEY : undefined) || "",
   };
 }
 
@@ -353,42 +369,97 @@ const DEFAULT_CONSTRAINTS = `1. The final resume must fit on exactly one page - 
 7. Do not add sections that don't already exist in the template or resume.
 8. Do not escape/break LaTeX syntax - the output must compile as-is with pdflatex.`;
 
-const SAMPLE_RESUME = `ADITYA GHODKE
-Software Test Automation Engineer / SDET
-Pune, India (Open to Relocation to Mumbai) | +91 XXXXX XXXXX | aditya.ghodke@email.com | linkedin.com/in/aditya-ghodke
+/** Generic, ATS-friendly default LaTeX template - single-column, no tables, no
+ * icons/graphics, no multicol, standard packages only (compiles with plain
+ * pdflatex, no xelatex/fontspec). Multi-column layouts, icon fonts, and tables
+ * are common causes of garbled or dropped text in real ATS parsers, so this
+ * template deliberately avoids all three. Used as art_latexTemplate's default
+ * value - every user gets this structure unless they paste their own .tex. */
+const DEFAULT_LATEX_TEMPLATE = `\\documentclass[10pt,letterpaper]{article}
 
-PROFESSIONAL SUMMARY
-Detail-oriented Software Test Automation Engineer with a B.Tech in Artificial Intelligence & Data Science and nearly 2 years of professional QA engineering experience. Proven track record of performance, earning an immediate full-time conversion following a successful internship. Expert in Page Object Model (POM) architecture, scaling automated regression suites from 300 to 700+ stable test cases, and managing fast-paced deployment pipelines solo. Highly skilled in validating mission-critical healthcare telephony/clinic APIs using Postman and executing backend verification. Adept at bridging the gap between intelligent AI systems and robust, scalable QA automation infrastructure.
+\\usepackage[margin=0.75in]{geometry}
+\\usepackage[T1]{fontenc}
+\\usepackage{enumitem}
+\\usepackage{titlesec}
+\\usepackage[hidelinks]{hyperref}
 
-CORE COMPETENCIES
-Automation & Testing: Playwright, Selenium WebDriver, Page Object Model (POM), Functional, Regression, Integration, User Acceptance Testing (UAT), Smoke Testing, SDLC & STLC, Agile/Scrum.
-API & Database Validation: Postman, REST API Testing, JSON Schema Validation, SQL Query Execution.
-Tools & Ecosystems: Jira, Bug Tracking, Confluence, Git, GitHub.
-Development & AI (R&D): JavaScript, Java, React, Next.js, LLM Integration, Prompt Engineering, Gemini API.
+\\pagestyle{empty}
+\\setlist[itemize]{noitemsep, topsep=0pt, leftmargin=*}
+\\titleformat{\\section}{\\bfseries\\large}{}{0em}{}[\\titlerule]
+\\titlespacing{\\section}{0pt}{8pt}{4pt}
 
-PROFESSIONAL EXPERIENCE
-Tech Firm (Confidential) | Pune / Remote
-Software Test Automation Engineer | April 2025 - Present
-(Promoted full-time following high-performance internship conversion)
-Automated Regression Scaling: Accomplished a 130% expansion of the core automated regression testing footprint as measured by a growth from 300 to over 700 high-reliability test cases, by doing rigorous architecture refactoring and implementing the Page Object Model (POM) framework in Selenium.
-API Integration Testing: Accomplished 100% stable integration of third-party clinical telephony integrations as measured by flawless end-to-end user workflows over phone calls, by doing rigorous functional testing, endpoint verification, and JSON payload schema validation using Postman.
-Release Pipeline Ownership: Accomplished zero production downtime across 3-4 rapid weekly releases as measured by taking sole engineering ownership of the deployment pipeline, by doing the execution of automated smoke test suites and continuous quality gate check-ins.
-Agile Defect Management: Accomplished accelerated root-cause debugging and minimized leakage of defects to production as measured by a streamlined development lifecycle, by doing thorough defect tracking, isolation, and cross-functional triage inside Jira within an Agile environment.
+\\newcommand{\\resumeSubheading}[4]{
+  \\textbf{#1} \\hfill #2 \\\\
+  \\textit{#3} \\hfill \\textit{#4} \\\\[2pt]
+}
 
-QA Automation Intern | October 2024 - March 2025
-Workflow Migration: Collaborated with senior engineers to systematically document manual functional test cases, translating legacy regression sheets into executable, automated test scripts.
-Sprint Participation: Actively contributed to daily standups, sprint planning, and system debugging loops to align quality metrics with product delivery dates.
+\\begin{document}
 
-TECHNICAL UP-SKILLING & INDEPENDENT PROJECTS
-AI-Driven Context-Aware Testing Assistant (R&D / Under Construction)
-Engineered an experimental internal QA tool designed to eliminate repetitive manual test planning for fast-moving builds. Implemented an LLM prompt framework to ingest UI screenshots, markdown release documentation, and code change titles to dynamically map deep architectural module dependencies and automatically generate structured, module-aware test plans.
+\\begin{center}
+  {\\LARGE \\textbf{Your Name}} \\\\[2pt]
+  Phone Number \\; $\\vert$ \\; your.email@example.com \\; $\\vert$ \\; City, State \\; $\\vert$ \\; linkedin.com/in/yourprofile
+\\end{center}
 
-Full-Stack Next.js Language Acquisition Platform
-Developed a responsive full-stack web application designed for structured language learning and rapid vocabulary flashcard generation. Integrated the Gemini API to dynamically ingest unstructured user text arrays and seamlessly parse them into clean, structured JSON data profiles for real-time frontend UI state rendering.
+\\section*{Professional Summary}
+One to three sentences summarizing years of experience, core specialization, and top strengths relevant to the target role.
 
-EDUCATION
-Bachelor of Technology (B.Tech) in Artificial Intelligence and Data Science
-Graduation Year: 2024`;
+\\section*{Skills}
+\\textbf{Category:} Skill, Skill, Skill \\\\
+\\textbf{Category:} Skill, Skill, Skill
+
+\\section*{Experience}
+\\resumeSubheading{Job Title}{Start -- End}{Company Name}{Location}
+\\begin{itemize}
+  \\item Accomplishment-focused bullet with a measurable result.
+  \\item Accomplishment-focused bullet with a measurable result.
+\\end{itemize}
+
+\\section*{Education}
+\\resumeSubheading{Degree, Major}{Graduation Year}{Institution Name}{Location}
+
+\\section*{Projects}
+\\textbf{Project Name} -- One-line description of what it does and the impact or technologies used.
+
+\\end{document}
+`;
+
+/* --------------------------------- FILE PARSING ------------------------------- */
+
+// pdfjs-dist and mammoth are both sizable (pdf.js especially, ~1MB+), so they're
+// dynamically imported here rather than at module scope - visitors who only ever
+// paste resume text never pay for either bundle. All parsing happens entirely in
+// the browser; the file is never uploaded anywhere, same privacy model as BYOK keys.
+
+async function extractTextFromPdf(file) {
+  const pdfjsLib = await import("pdfjs-dist");
+  const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+  const data = await file.arrayBuffer();
+  const doc = await pdfjsLib.getDocument({ data }).promise;
+  let text = "";
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    text += content.items.map((item) => item.str).join(" ") + "\n\n";
+  }
+  return text.trim();
+}
+
+async function extractTextFromDocx(file) {
+  const mammoth = await import("mammoth");
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await mammoth.extractRawText({ arrayBuffer });
+  return result.value.trim();
+}
+
+/** Dispatches on file extension; anything not .pdf/.docx is read as plain text
+ * (covers .txt, .md, and reasonable fallback for unrecognized extensions). */
+async function extractTextFromFile(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".pdf")) return extractTextFromPdf(file);
+  if (name.endsWith(".docx")) return extractTextFromDocx(file);
+  return file.text();
+}
 
 /* ---------------------------------- OUTPUT TABS ------------------------------ */
 
@@ -642,7 +713,7 @@ function PrimaryButton({ children, onClick, t, loading, disabled, icon: Icon = S
         padding: mobile ? "10px 14px" : small ? "6px 10px" : "9px 16px",
         borderRadius: 8, border: "none", cursor: disabled || loading ? "default" : "pointer",
         background: disabled ? THEME_SURFACE3(t) : t.accent,
-        color: disabled ? t.textFaint : "#0A0D13",
+        color: disabled ? t.textFaint : t.bg,
         fontFamily: "'Inter', sans-serif", fontSize: mobile ? 13.5 : small ? 12 : 13, fontWeight: 600,
         opacity: disabled ? 0.6 : 1, transition: "opacity .15s",
       }}
@@ -654,20 +725,46 @@ function PrimaryButton({ children, onClick, t, loading, disabled, icon: Icon = S
 }
 function THEME_SURFACE3(t) { return t.surface3; }
 
-function GhostButton({ children, onClick, t, icon: Icon, small = true, mobile }) {
+function GhostButton({ children, onClick, t, icon: Icon, small = true, mobile, loading, disabled }) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled || loading}
       style={{
         display: "inline-flex", alignItems: "center", gap: 6,
         padding: mobile ? "9px 12px" : small ? "5px 9px" : "8px 14px", borderRadius: 7,
         border: `1px solid ${t.border}`, background: t.surface2, color: t.textDim,
-        fontFamily: "'Inter', sans-serif", fontSize: mobile ? 12.5 : 11.5, fontWeight: 500, cursor: "pointer",
+        fontFamily: "'Inter', sans-serif", fontSize: mobile ? 12.5 : 11.5, fontWeight: 500,
+        cursor: disabled || loading ? "default" : "pointer", opacity: disabled || loading ? 0.6 : 1,
       }}
     >
-      {Icon && <Icon size={12.5} />}
+      {loading ? <Loader2 size={12.5} className="spin" /> : Icon && <Icon size={12.5} />}
       {children}
     </button>
+  );
+}
+
+/** Hidden native file input triggered by a GhostButton, since styling a raw
+ * <input type="file"> consistently across browsers isn't practical. */
+function FileUploadButton({ t, mobile, accept, onFile, icon: Icon = Upload, loading, children }) {
+  const inputRef = useRef(null);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) onFile(file);
+        }}
+      />
+      <GhostButton t={t} mobile={mobile} icon={Icon} loading={loading} onClick={() => inputRef.current?.click()}>
+        {children}
+      </GhostButton>
+    </>
   );
 }
 
@@ -887,14 +984,14 @@ function ExportModal({ t, isMobile, filename, content, mime, onClose }) {
 /* --------------------------------- MAIN APP ----------------------------------- */
 
 export default function App() {
-  const [themeName, setThemeName] = useLocalStorage("art_theme", "dark");
+  const [themeName, setThemeName] = useLocalStorage("art_theme", "light");
   const t = THEMES[themeName];
   const isMobile = useIsMobile();
 
-  const [resume, setResume] = useLocalStorage("art_resume", SAMPLE_RESUME);
+  const [resume, setResume] = useLocalStorage("art_resume", "");
   const [jd, setJd] = useLocalStorage("art_jd", "");
   const [profile, setProfile] = useLocalStorage("art_profile", EMPTY_PROFILE);
-  const [latexTemplate, setLatexTemplate] = useLocalStorage("art_latexTemplate", "");
+  const [latexTemplate, setLatexTemplate] = useLocalStorage("art_latexTemplate", DEFAULT_LATEX_TEMPLATE);
   const [constraints, setConstraints] = useLocalStorage("art_constraints", DEFAULT_CONSTRAINTS);
 
   const [jdAnalysis, setJdAnalysis] = useLocalStorage("art_jdAnalysis", null);
@@ -915,6 +1012,8 @@ export default function App() {
 
   const [loadingAnalyze, setLoadingAnalyze] = useState(false);
   const [loadingTab, setLoadingTab] = useState(null);
+  const [parsingResume, setParsingResume] = useState(false);
+  const [parsingTemplate, setParsingTemplate] = useState(false);
   const [activeTab, setActiveTab] = useState("atsResume");
   const [toast, setToast] = useState("");
   const [showPromptEngine, setShowPromptEngine] = useState(false);
@@ -956,8 +1055,37 @@ export default function App() {
     window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
   };
 
+  /* ---- file upload handlers ---- */
+  async function handleResumeFile(file) {
+    setParsingResume(true);
+    try {
+      const text = await extractTextFromFile(file);
+      if (!text.trim()) throw new Error("no readable text found in that file");
+      setResume(text);
+      flash(`Loaded ${file.name}`);
+    } catch (e) {
+      flash(`Couldn't read ${file.name}: ${String(e?.message || e).slice(0, 100)}`);
+    } finally {
+      setParsingResume(false);
+    }
+  }
+
+  async function handleTemplateFile(file) {
+    setParsingTemplate(true);
+    try {
+      const text = await file.text();
+      setLatexTemplate(text);
+      flash(`Loaded ${file.name}`);
+    } catch (e) {
+      flash(`Couldn't read ${file.name}: ${String(e?.message || e).slice(0, 100)}`);
+    } finally {
+      setParsingTemplate(false);
+    }
+  }
+
   /* ---- generation actions ---- */
   async function runAnalyze() {
+    if (!resume.trim()) { flash("Add your resume first - upload or paste it above"); return; }
     if (!jd.trim()) { flash("Paste a job description first"); return; }
     if (!hasAnyKey) { flash("Add a free API key in Settings first"); setShowSettings(true); return; }
     setLoadingAnalyze(true);
@@ -1012,6 +1140,7 @@ export default function App() {
     setManifest((m) => m.map((e) => (e.id === id ? { ...e, ...patch } : e)));
 
   async function generateTab(id) {
+    if (!resume.trim()) { flash("Add your resume first - upload or paste it above"); return; }
     if (!hasAnyKey) { flash("Add a free API key in Settings first"); setShowSettings(true); return; }
     setLoadingTab(id);
     try {
@@ -1034,6 +1163,8 @@ export default function App() {
   }
 
   async function generateAll() {
+    if (!resume.trim()) { flash("Add your resume first - upload or paste it above"); return; }
+    if (!hasAnyKey) { flash("Add a free API key in Settings first"); setShowSettings(true); return; }
     for (const tab of OUTPUT_TABS) {
       // eslint-disable-next-line no-await-in-loop
       await generateTab(tab.id);
@@ -1062,16 +1193,27 @@ export default function App() {
   /* ------------------------------ SHARED PANELS ------------------------------ */
 
   const InputsPanel = (
-    <div style={{ width: isMobile ? "100%" : leftW, minWidth: isMobile ? "auto" : leftW, borderRight: isMobile ? "none" : `1px solid ${t.border}`, background: t.surface, overflowY: "auto", height: "100%" }}>
+    <div className={themeName === "light" ? "paper-grain" : undefined} style={{ width: isMobile ? "100%" : leftW, minWidth: isMobile ? "auto" : leftW, borderRight: isMobile ? "none" : `1px solid ${t.border}`, background: t.surface, overflowY: "auto", height: "100%" }}>
       <Section title="1 · Resume Content" defaultOpen t={t}
-        subtitle="Plain text or markdown. Used for analysis and as a truthful content source."
+        subtitle="Upload your resume (PDF, DOCX, or text) or paste it below. Used for analysis and as a truthful content source - never invented from nothing."
         badge={<Chip t={t} tone="neutral">{resume.length} chars</Chip>}>
-        <TArea t={t} mobile={isMobile} value={resume} onChange={setResume} rows={10} placeholder="Paste your current resume (plain text or markdown)..." />
+        <div style={{ marginBottom: 8 }}>
+          <FileUploadButton t={t} mobile={isMobile} accept=".pdf,.docx,.txt,.md" loading={parsingResume} onFile={handleResumeFile}>
+            Upload resume (PDF/DOCX/TXT)
+          </FileUploadButton>
+        </div>
+        <TArea t={t} mobile={isMobile} value={resume} onChange={setResume} rows={10} placeholder="...or paste your resume here (plain text or markdown)" />
       </Section>
 
       <Section title="2 · LaTeX Template" t={t}
-        subtitle="Optional. Paste your own .tex resume source. If provided, every tailored resume output reuses this exact design — only the words inside it change."
-        badge={<Chip t={t} tone={latexTemplate ? "accent" : "neutral"}>{latexTemplate ? "loaded" : "none"}</Chip>}>
+        subtitle="A clean, ATS-friendly template is used by default. Upload or paste your own .tex source to keep your exact design instead — only the words inside it change."
+        badge={<Chip t={t} tone={latexTemplate === DEFAULT_LATEX_TEMPLATE ? "neutral" : latexTemplate ? "accent" : "neutral"}>{latexTemplate === DEFAULT_LATEX_TEMPLATE ? "default template" : latexTemplate ? "custom" : "none"}</Chip>}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+          <FileUploadButton t={t} mobile={isMobile} accept=".tex" loading={parsingTemplate} onFile={handleTemplateFile}>
+            Upload .tex file
+          </FileUploadButton>
+          <GhostButton t={t} mobile={isMobile} onClick={() => setLatexTemplate(DEFAULT_LATEX_TEMPLATE)}>Reset to default template</GhostButton>
+        </div>
         <TArea t={t} mono mobile={isMobile} rows={10} value={latexTemplate} onChange={setLatexTemplate} placeholder={"\\documentclass{article}\n...paste your .tex resume here..."} />
       </Section>
 
@@ -1131,7 +1273,7 @@ export default function App() {
   );
 
   const OutputPanel = (
-    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: t.bg, height: "100%" }}>
+    <div className={themeName === "light" ? "paper-grain" : undefined} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: t.bg, height: "100%" }}>
       <div style={{ display: "flex", overflowX: "auto", borderBottom: `1px solid ${t.border}`, background: t.surface, padding: "0 8px" }}>
         {OUTPUT_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -1183,7 +1325,23 @@ export default function App() {
             <Loader2 size={15} className="spin" /> Generating {activeMeta.label.toLowerCase()}...
           </div>
         )}
-        {!activeContent && loadingTab !== activeTab && !hasAnyKey && (
+        {!activeContent && loadingTab !== activeTab && !resume.trim() && (
+          <div style={{
+            display: "flex", alignItems: "flex-start", gap: 10, maxWidth: 460, marginBottom: 16,
+            padding: 12, borderRadius: 10, background: t.warnSoft, border: `1px solid ${t.warn}55`,
+          }}>
+            <FileText size={16} color={t.warn} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ fontSize: 12.5, color: t.text, lineHeight: 1.6 }}>
+              Add your resume first — upload a PDF/DOCX/text file or paste it in section 1.
+              {isMobile && (
+                <div style={{ marginTop: 8 }}>
+                  <GhostButton t={t} mobile={isMobile} icon={FileText} onClick={() => setMobileView("inputs")}>Go to Resume Content</GhostButton>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {!activeContent && loadingTab !== activeTab && resume.trim() && !hasAnyKey && (
           <div style={{
             display: "flex", alignItems: "flex-start", gap: 10, maxWidth: 460, marginBottom: 16,
             padding: 12, borderRadius: 10, background: t.warnSoft, border: `1px solid ${t.warn}55`,
@@ -1234,7 +1392,7 @@ export default function App() {
   );
 
   const AnalysisPanel = (
-    <div style={{ width: isMobile ? "100%" : rightW, minWidth: isMobile ? "auto" : rightW, borderLeft: isMobile ? "none" : `1px solid ${t.border}`, background: t.surface, overflowY: "auto", padding: 16, height: "100%" }}>
+    <div className={themeName === "light" ? "paper-grain" : undefined} style={{ width: isMobile ? "100%" : rightW, minWidth: isMobile ? "auto" : rightW, borderLeft: isMobile ? "none" : `1px solid ${t.border}`, background: t.surface, overflowY: "auto", padding: 16, height: "100%" }}>
       <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600, fontSize: 13.5, marginBottom: 12 }}>Analysis</div>
 
       {!resumeAnalysis && (
@@ -1334,10 +1492,32 @@ export default function App() {
         @keyframes spin { to { transform: rotate(360deg); } }
         textarea, input { font-family: 'Inter', sans-serif; }
         button { -webkit-appearance: none; }
+        /* Paper-grain texture for the light/paper theme's surfaces - soft mottled cloud-like
+           grain (low baseFrequency = larger blotches, not TV-static) plus a couple of faint
+           vertical crease lines, matching the uploaded reference photo's aged-paper look.
+           Applied per-panel (not just the root) because each panel paints its own opaque
+           background over the root - a root-level overlay would be invisible, hidden behind
+           every panel painted on top of it. Confirmed this was happening (computed opacity/
+           blend-mode were correct but nothing rendered) before switching from fixed+root to
+           absolute+per-panel. */
+        .paper-grain { position: relative; }
+        .paper-grain::before {
+          content: "";
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          z-index: 0;
+          opacity: 0.16;
+          mix-blend-mode: multiply;
+          background-image:
+            repeating-linear-gradient(90deg, transparent 0px, transparent 260px, rgba(17,17,17,0.05) 261px, transparent 263px, transparent 620px, rgba(17,17,17,0.04) 621px, transparent 623px),
+            url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.025' numOctaves='4' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+        }
+        .paper-grain > * { position: relative; z-index: 1; }
       `}</style>
 
       {/* HEADER */}
-      <div style={{
+      <div className={themeName === "light" ? "paper-grain" : undefined} style={{
         height: 52, minHeight: 52, display: "flex", alignItems: "center", justifyContent: "space-between",
         padding: "0 14px", borderBottom: `1px solid ${t.border}`, background: t.surface,
       }}>
@@ -1346,7 +1526,7 @@ export default function App() {
             width: 28, height: 28, borderRadius: 7, background: t.accent, flexShrink: 0,
             display: "flex", alignItems: "center", justifyContent: "center",
           }}>
-            <Target size={16} color="#0A0D13" />
+            <Target size={16} color={t.bg} />
           </div>
           <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: isMobile ? 14 : 15.5, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             ATS Resume Tailor

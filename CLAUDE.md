@@ -128,7 +128,11 @@ regardless of where they're configured — "environment variable" does not mean 
 secret" for a pure static site with no backend. Leaving them unset in the hosting provider's
 dashboard is what makes BYOK actually safe; this was verified by building the bundle with no
 `.env.local` present and grepping `dist/` for key-shaped strings (none found) rather than just
-assumed.
+assumed. That check alone isn't sufficient, though — `resolveApiKeys()` also gates its
+`.env.local` fallback behind `import.meta.env.DEV` specifically so a **local** `npm run build`
+(run with `.env.local` present, which is the normal state of a dev machine) can't embed real
+keys either. See "Known bugs already fixed" #5 below — this was caught by actually triggering
+the failure, not by reasoning about it in the abstract.
 
 Kimi, Groq, and NVIDIA NIM's request/response shape is OpenAI-style; Gemini's is its own shape
 entirely. This matters if you ever touch the `call*Once()` functions:
@@ -191,10 +195,10 @@ All persisted via `useLocalStorage` (debounced 300ms write), key prefix `art_`:
 | key                  | shape                                                                                          | notes                                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `art_theme`          | `"dark" \| "light"`                                                                            |                                                                                                                                               |
-| `art_resume`         | string                                                                                          | plain text/markdown resume, prefilled with a sample                                                                                           |
+| `art_resume`         | string                                                                                          | plain text/markdown resume - defaults to `""`, see "No hardcoded personal data" below         |
 | `art_jd`             | string                                                                                          | job description                                                                                                                               |
 | `art_profile`        | `{ personal: {name,phone,email,linkedin,github,portfolio}, ...PROFILE_SECTIONS keys: string }` | Master Career Profile                                                                                                                         |
-| `art_latexTemplate`  | string                                                                                          | user's own `.tex` source, optional                                                                                                            |
+| `art_latexTemplate`  | string                                                                                          | defaults to `DEFAULT_LATEX_TEMPLATE`; user's own `.tex` source overrides it, see below         |
 | `art_constraints`    | string                                                                                          | freeform rules, see below                                                                                                                     |
 | `art_jdAnalysis`     | object (from model, JSON)                                                                      | company, role, requiredSkills, preferredSkills, responsibilities, keywords, softSkills, tools, frameworks, programmingLanguages, yearsExperience, niceToHave |
 | `art_resumeAnalysis` | object (from model, JSON)                                                                      | atsScore, keywordMatchPct, experienceMatch, skillMatch, responsibilitiesMatch, missingKeywords, strongBullets, weakBullets                    |
@@ -208,6 +212,58 @@ All persisted via `useLocalStorage` (debounced 300ms write), key prefix `art_`:
 `PROFILE_SECTIONS` is the single source of truth for the Master Career Profile form — it
 drives the left-panel UI, `compileProfile()`, and therefore what the model sees. Add a field
 by adding one entry to that array; nothing else needs to change.
+
+## Resume input: no hardcoded personal data, upload or paste
+
+`art_resume` used to default to `SAMPLE_RESUME` — the app owner's actual resume, hardcoded as
+the prefilled textarea content. That was fine for a local single-user tool but wrong for a
+public multi-visitor deploy: every stranger who opened the site saw someone else's name and
+work history by default. `SAMPLE_RESUME` was deleted entirely (not just unwired — grep for it
+if you see it referenced anywhere, that means a revert half-happened). `art_resume` now
+defaults to `""`, and `runAnalyze()`/`generateTab()`/`generateAll()` all short-circuit with
+"Add your resume first" if it's empty, instead of silently sending an empty resume to the
+model. **Don't reintroduce a hardcoded default resume of any kind** — if you need realistic
+content for testing, paste it in manually or use a `.env.local`-gated dev-only seed, never a
+value that ships to every visitor by default.
+
+Resume Content (§1) accepts three input paths, all client-side, nothing ever uploaded to a
+server (same privacy model as BYOK keys):
+
+- **Paste** — the original textarea, unchanged.
+- **Upload PDF/DOCX/TXT/MD** — `extractTextFromFile()` dispatches on file extension:
+  `.pdf` → `extractTextFromPdf()` (pdf.js, page-by-page `getTextContent()`, joined), `.docx` →
+  `extractTextFromDocx()` (`mammoth.extractRawText({ arrayBuffer })`), anything else → read as
+  plain text via `file.text()`. Both `pdfjs-dist` and `mammoth` are **dynamically imported**
+  (`await import(...)`) inside those functions, not imported at module scope — they're sizable
+  (pdf.js alone is 1MB+) and this keeps them out of the initial bundle for the common case of a
+  visitor who only ever pastes text. Confirmed via a real production build: the main entry
+  chunk stayed ~215KB while pdf.js and mammoth each landed in their own separate lazy chunk,
+  loaded only when a file is actually selected.
+- `pdfjs-dist`'s `getDocument()` takes an options object (`{ data: arrayBuffer }` or
+  `{ url }`), **not a bare string/buffer** — passing one directly throws
+  `"expected either data, range, or url parameter"`. Confirmed by hitting this exact error
+  while building the render-verification test for the default template below.
+- `pdfjs-dist` had a real CVE in the version npm initially resolved
+  (`>=5.6.83 <6.2.108`, arbitrary JS execution from a malicious PDF) — directly relevant here
+  since visitors upload arbitrary PDFs. Pinned to `^6.2.108`. Re-check `npm audit` after any
+  future `pdfjs-dist` version bump; don't let it silently drift back into the vulnerable range.
+- `.tex` files are **not** accepted as resume content (raw LaTeX markup would confuse the
+  analysis prompt, which expects prose) — a separate `.tex` upload exists for the LaTeX
+  Template section instead (see below).
+
+`DEFAULT_LATEX_TEMPLATE` (§2) replaces the old empty-string default for `art_latexTemplate`.
+It's a single-column, standard-packages-only (`geometry`, `enumitem`, `titlesec`,
+`hyperref` with `hidelinks`) resume template deliberately avoiding tables, multi-column
+layouts, and icon fonts — those are common causes of garbled or dropped text in real ATS
+parsers, which somewhat defeats the point of an *ATS* resume tool. **Verified by actually
+compiling it**, not just eyeballed: downloaded `tectonic` (a self-contained LaTeX engine),
+compiled the template to a real PDF, and rendered that PDF via `pdf.js` to confirm the visual
+output — clean single-page layout, correct section rules and alignment, no compile errors past
+harmless underfull-hbox warnings. If you edit this template, recompile and re-render it before
+assuming it still works; a template that merely "looks right" as a string of LaTeX source has
+a real chance of failing to compile. Section 2's badge distinguishes `"default template"`
+(unchanged) / `"custom"` (edited or uploaded) / `"none"` by comparing against the constant
+directly — a "Reset to default template" button restores it.
 
 ## Manifest / versioning
 
@@ -309,6 +365,47 @@ Any new export feature should keep this same three-tier fallback shape.
 4. **Silent/generic API failures**: don't swallow errors in `runAnalyze()`/`generateTab()`
    catch blocks with a static string — surface `e.message` (truncated) in the toast so key,
    network, and rate-limit errors are distinguishable from each other.
+5. **Real API keys embedded in a local production build.** `resolveApiKeys()` used to fall
+   back to `import.meta.env?.VITE_KIMI_API_KEY` etc. unconditionally. Caught by actually
+   running `npm run build` locally with `.env.local` present (the normal state of a dev
+   machine) and grepping `dist/` for the real key strings — they were there, embedded as
+   literal fallback values, regardless of what gets configured in any hosting provider's
+   dashboard. Fixed by gating each fallback behind `import.meta.env.DEV ? ... : undefined`
+   (see the comment on `resolveApiKeys()`) so Vite's dead-code elimination strips the whole
+   branch from any production build. **If you touch `resolveApiKeys()`, rebuild locally with
+   `.env.local` present and grep `dist/` for the real key strings before trusting it** — this
+   is a case where the bug is invisible until you specifically go looking for it in the built
+   output, not something a code review or the dev server would ever surface.
+
+## Theme: light is now a black/white paper-ink palette, not cream+blue
+
+`THEMES.light` was redesigned to a strict black-and-white palette: paper-toned grained
+background (`#EAEAE5`), near-black text/accent (`#111111`), no blue tint anywhere - `accent`
+now equals `text` (black), so primary buttons render as solid black with paper-colored labels.
+`art_theme` now defaults to `"light"` (was `"dark"`) so this is what new visitors see.
+`THEMES.dark` is unchanged from the original blue-tinted dark theme - this redesign only
+touched light. `success`/`warn`/`danger` were deliberately kept in color (not desaturated) in
+both themes - they carry real functional meaning (ATS score quality, error/success state) and
+graying them out would hurt at-a-glance readability of the score rings and toasts.
+
+The paper grain (`.paper-grain` class + `::before` pseudo-element in the `<style>` block) is
+applied **per-panel** (header, InputsPanel, OutputPanel, AnalysisPanel), not on the root
+container. This was a real bug caught by testing, not assumed: the root's children (header bar,
+3-column panels) each paint their own opaque `background: t.surface`/`t.bg`, so a root-level
+`::before` overlay sits completely hidden behind them - computed styles showed the correct
+opacity/blend-mode, but nothing rendered on screen anywhere. If you add a new full-width/height
+panel with its own solid background in the light theme, it needs its own `paper-grain`
+className too, or it'll show as a flat gap in the texture. The grain SVG uses
+`feColorMatrix type="saturate" values="0"` to force true greyscale output - feTurbulence
+produces per-channel RGB noise by default, which showed as faint color speckle at the opacity
+needed for the grain to actually be visible (verified by zooming into a screenshot crop, not
+just reading the CSS).
+
+Two hardcoded hex values (`#0A0D13`, the old dark-theme bg) were fixed to reference `t.bg`
+dynamically while touching this area - `PrimaryButton`'s enabled-state text color and the
+header logo's icon color. Both need to track whichever theme's bg color is currently active
+(text/icon sits on the accent-colored surface, which needs bg-colored content for contrast in
+both themes) - don't hardcode a hex here again if you touch these two spots.
 
 ## Mobile layout
 

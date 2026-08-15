@@ -11,11 +11,15 @@ summary, and more) grounded only in what you actually provide.
 
 ## Try it
 
-This is a **bring-your-own-key** demo — no AI provider keys ship with the site. Open Settings
-(key icon, top right), paste a free API key from any one of Gemini, Groq, NVIDIA NIM, or Kimi,
-and generate real output. Your key is stored only in your browser's `localStorage` and sent
-directly to that provider's API — never to any server this project controls. [Gemini's key](https://aistudio.google.com/apikey)
-is the fastest to get (just a Google account, no card).
+Two things every visitor needs, both self-service:
+
+1. **Your resume.** Upload a PDF, DOCX, or text file (parsed entirely in your browser — never
+   uploaded anywhere) or just paste it in. Nothing is pre-filled with anyone else's resume.
+2. **An API key.** This is a **bring-your-own-key** demo — no AI provider keys ship with the
+   site. Open Settings (key icon, top right), paste a free key from any one of Gemini, Groq,
+   NVIDIA NIM, or Kimi. Stored only in your browser's `localStorage`, sent directly to that
+   provider's API — never to any server this project controls. [Gemini's key](https://aistudio.google.com/apikey)
+   is the fastest to get (just a Google account, no card).
 
 ## What it does
 
@@ -23,8 +27,10 @@ is the fastest to get (just a Google account, no card).
   the company/role, straight from a pasted job description.
 - **Resume scoring** — rates your current resume against that JD (ATS score, keyword match,
   experience/skill/responsibility match) and flags weak bullets with reasons.
-- **Tailored generation** — rewrites your resume as raw LaTeX (or reuses your own `.tex`
-  template exactly, only touching the text), plus a keyword report, missing-skills report,
+- **Tailored generation** — rewrites your resume as raw LaTeX using a built-in, clean,
+  ATS-friendly template (single-column, no tables, no icon fonts — the layout choices that
+  routinely garble real ATS parsers), or reuses your own uploaded/pasted `.tex` template
+  exactly, only touching the text. Also generates a keyword report, missing-skills report,
   interview prep, cover letter, LinkedIn About, and an overall resume score — each grounded
   only in your actual resume and an optional "Master Career Profile" of extra truthful facts.
 - **Versioned output** — every generated resume/cover letter is auto-named
@@ -52,7 +58,9 @@ is the fastest to get (just a Google account, no card).
 
 React 18 + Vite, no backend, no database. Styling is hand-rolled inline styles (no
 Tailwind/CSS framework) driven by a theme-token system. Markdown and LaTeX rendering are small
-hand-written line-based renderers — no `react-markdown`, no LaTeX parser library.
+hand-written line-based renderers — no `react-markdown`, no LaTeX parser library. Resume file
+parsing uses `pdf.js` (PDF) and `mammoth` (DOCX), both lazy-loaded on demand so pasting text
+never costs a visitor that bundle weight.
 
 ## Run it locally
 
